@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Tenner">
+<title>Tenner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #000;
+    color: #fff;
+    font-family: "Courier Prime", "Courier New", Courier, monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 48px 24px calc(32px + env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { width: 100%; max-width: 380px; display: flex; flex-direction: column; flex: 1; }
+  #date { font-size: 18px; letter-spacing: 0.02em; }
+  #left { font-size: 72px; font-weight: 700; margin-top: 40px; line-height: 1; }
+  #left.over { text-decoration: underline; text-underline-offset: 8px; }
+  .label { font-size: 16px; margin-top: 10px; color: #bbb; }
+  #budget { font-size: 14px; margin-top: 4px; color: #777; }
+
+  #entries { list-style: none; margin-top: 36px; }
+  #entries li {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 0; border-bottom: 1px solid #222; font-size: 18px;
+  }
+  #entries button {
+    background: none; border: none; color: #666; font: inherit; font-size: 20px;
+    padding: 0 4px; cursor: pointer;
+  }
+
+  .spacer { flex: 1; min-height: 32px; }
+
+  form { display: none; gap: 10px; }
+  form.open { display: flex; }
+  input {
+    flex: 1; min-width: 0; background: #000; color: #fff;
+    border: 1px solid #fff; border-radius: 0; padding: 14px; font: inherit; font-size: 22px;
+    -moz-appearance: textfield;
+  }
+  input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; }
+  input:focus { outline: none; border-width: 2px; padding: 13px; }
+  .btn {
+    background: #fff; color: #000; border: 1px solid #fff; border-radius: 0;
+    font: inherit; font-weight: 700; font-size: 20px; padding: 14px 20px; cursor: pointer;
+  }
+  .btn.ghost { background: #000; color: #fff; }
+  #add { width: 100%; }
+  #add.hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <div id="date"></div>
+  <div id="left"></div>
+  <div class="label" id="leftLabel">left today</div>
+  <div id="budget"></div>
+
+  <ul id="entries"></ul>
+
+  <div class="spacer"></div>
+
+  <form id="form" autocomplete="off">
+    <input id="amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" aria-label="Amount spent in pounds">
+    <button class="btn" type="submit">Add</button>
+    <button class="btn ghost" type="button" id="cancel" aria-label="Cancel">×</button>
+  </form>
+  <button class="btn" id="add" type="button">+ Add spend</button>
+</main>
+
+<script>
+  const DAILY = 10;
+  const KEY = "tenner-v1";
+
+  // data shape: { "2026-12-17": [350, 120], ... }  amounts in pence
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+  const save = d => localStorage.setItem(KEY, JSON.stringify(d));
+
+  const pad = n => String(n).padStart(2, "0");
+  const dayKey = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+  const gbp = p => (p < 0 ? "-£" : "£") + (Math.abs(p) / 100).toFixed(2);
+  const sum = a => (a || []).reduce((s, x) => s + x, 0);
+
+  // Today's budget in pence.
+  // Day 1 of the month starts at £10.
+  // Each next day = £10 + whatever was left the day before,
+  // but never more than £10. So overspend carries forward, underspend
+  // only pays back earlier overspend. New month = fresh start.
+  function todayBudget(data, now) {
+    const y = now.getFullYear(), m = now.getMonth(), today = now.getDate();
+    let budget = DAILY * 100;
+    for (let d = 1; d < today; d++) {
+      const left = budget - sum(data[dayKey(y, m, d)]);
+      budget = Math.min(DAILY * 100, DAILY * 100 + left);
+    }
+    return budget;
+  }
+
+  const els = {
+    date: document.getElementById("date"),
+    left: document.getElementById("left"),
+    leftLabel: document.getElementById("leftLabel"),
+    budget: document.getElementById("budget"),
+    entries: document.getElementById("entries"),
+    form: document.getElementById("form"),
+    amount: document.getElementById("amount"),
+    add: document.getElementById("add"),
+    cancel: document.getElementById("cancel"),
+  };
+
+  function render() {
+    const now = new Date();
+    const data = load();
+    const key = dayKey(now.getFullYear(), now.getMonth(), now.getDate());
+    const spends = data[key] || [];
+    const budget = todayBudget(data, now);
+    const left = budget - sum(spends);
+
+    els.date.textContent = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+    els.left.textContent = gbp(left);
+    els.left.classList.toggle("over", left < 0);
+    els.leftLabel.textContent = left < 0 ? "over today" : "left today";
+    els.budget.textContent = budget < DAILY * 100 ? `today's budget ${gbp(budget)}` : "";
+
+    els.entries.innerHTML = "";
+    spends.forEach((p, i) => {
+      const li = document.createElement("li");
+      const span = document.createElement("span");
+      span.textContent = gbp(p);
+      const del = document.createElement("button");
+      del.textContent = "×";
+      del.setAttribute("aria-label", "Remove " + gbp(p));
+      del.onclick = () => {
+        if (!confirm(`Remove ${gbp(p)}?`)) return;
+        const d = load();
+        d[key].splice(i, 1);
+        save(d);
+        render();
+      };
+      li.append(span, del);
+      els.entries.append(li);
+    });
+  }
+
+  function openForm() {
+    els.add.classList.add("hidden");
+    els.form.classList.add("open");
+    els.amount.value = "";
+    els.amount.focus();
+  }
+  function closeForm() {
+    els.form.classList.remove("open");
+    els.add.classList.remove("hidden");
+    els.amount.blur();
+  }
+
+  els.add.onclick = openForm;
+  els.cancel.onclick = closeForm;
+  els.form.onsubmit = e => {
+    e.preventDefault();
+    const pence = Math.round(parseFloat(els.amount.value.replace(",", ".")) * 100);
+    if (!pence || pence <= 0) { els.amount.focus(); return; }
+    const now = new Date();
+    const key = dayKey(now.getFullYear(), now.getMonth(), now.getDate());
+    const d = load();
+    (d[key] = d[key] || []).push(pence);
+    save(d);
+    closeForm();
+    render();
+  };
+
+  // Refresh when the app comes back into view or the day rolls over.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
+  setInterval(render, 60 * 1000);
+  render();
+</script>
+</body>
+</html>
