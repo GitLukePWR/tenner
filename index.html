@@ -42,7 +42,7 @@
   }
   #entries .row {
     position: relative; display: flex; justify-content: space-between; align-items: center;
-    padding: 10px 0; font-size: 18px; background: #000;
+    padding: 14px 0; font-size: 18px; background: #000;
     touch-action: pan-y; user-select: none; -webkit-user-select: none;
   }
   #entries .row.snap { transition: transform 0.2s ease; }
@@ -174,13 +174,14 @@
     });
   }
 
-  // Swipe a row left past 40% of its width to delete it.
+  // Swipe a row left past 25% of its width, or flick it left, to delete it.
   let swiping = false;
   function addSwipe(row, onDelete) {
     let startX = 0, startY = 0, dx = 0, active = false, decided = false;
+    let lastX = 0, lastT = 0, speed = 0; // px per ms, negative = moving left
     row.addEventListener("pointerdown", e => {
       if (e.target.closest("button")) return;
-      startX = e.clientX; startY = e.clientY; dx = 0;
+      startX = lastX = e.clientX; startY = e.clientY; dx = 0; speed = 0; lastT = e.timeStamp;
       active = true; decided = false;
       row.classList.remove("snap");
     });
@@ -188,13 +189,16 @@
       if (!active) return;
       const mx = e.clientX - startX, my = e.clientY - startY;
       if (!decided) {
-        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+        if (Math.abs(mx) < 5 && Math.abs(my) < 5) return;
         decided = true;
-        if (Math.abs(my) > Math.abs(mx)) { active = false; return; } // vertical scroll
+        if (Math.abs(my) > Math.abs(mx) * 1.5) { active = false; return; } // vertical scroll
         swiping = true;
         row.setPointerCapture(e.pointerId);
       }
       dx = Math.min(0, mx);
+      const dt = e.timeStamp - lastT;
+      if (dt > 0) speed = (e.clientX - lastX) / dt;
+      lastX = e.clientX; lastT = e.timeStamp;
       row.style.transform = `translateX(${dx}px)`;
     });
     const end = () => {
@@ -202,7 +206,8 @@
       active = false;
       swiping = false;
       row.classList.add("snap");
-      if (-dx > row.offsetWidth * 0.4) {
+      const flick = speed < -0.5 && -dx > 30;
+      if (-dx > row.offsetWidth * 0.25 || flick) {
         row.style.transform = "translateX(-100%)";
         setTimeout(onDelete, 200);
       } else {
