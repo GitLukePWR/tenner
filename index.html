@@ -34,9 +34,18 @@
   #entries { list-style: none; }
   .bottom { flex: 1; min-height: 0; overflow-y: auto; }
   #entries li {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 10px 0; border-bottom: 1px solid #222; font-size: 18px;
+    position: relative; overflow: hidden; border-bottom: 1px solid #222;
   }
+  #entries .behind {
+    position: absolute; inset: 0; display: flex; justify-content: flex-end; align-items: center;
+    padding-right: 12px; font-size: 16px; color: #fff; background: #222;
+  }
+  #entries .row {
+    position: relative; display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 0; font-size: 18px; background: #000;
+    touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  }
+  #entries .row.snap { transition: transform 0.2s ease; }
   #entries button {
     background: none; border: none; color: #666; font: inherit; font-size: 20px;
     padding: 0 4px; cursor: pointer;
@@ -139,22 +148,69 @@
 
     els.entries.innerHTML = "";
     spends.forEach((p, i) => {
-      const li = document.createElement("li");
-      const span = document.createElement("span");
-      span.textContent = gbp(p);
-      const del = document.createElement("button");
-      del.textContent = "×";
-      del.setAttribute("aria-label", "Remove " + gbp(p));
-      del.onclick = () => {
-        if (!confirm(`Remove ${gbp(p)}?`)) return;
+      const remove = () => {
         const d = load();
         d[key].splice(i, 1);
         save(d);
         render();
       };
-      li.append(span, del);
+
+      const li = document.createElement("li");
+      const behind = document.createElement("div");
+      behind.className = "behind";
+      behind.textContent = "delete";
+      const row = document.createElement("div");
+      row.className = "row";
+      const span = document.createElement("span");
+      span.textContent = gbp(p);
+      const del = document.createElement("button");
+      del.textContent = "×";
+      del.setAttribute("aria-label", "Remove " + gbp(p));
+      del.onclick = () => { if (confirm(`Remove ${gbp(p)}?`)) remove(); };
+      row.append(span, del);
+      li.append(behind, row);
+      addSwipe(row, remove);
       els.entries.append(li);
     });
+  }
+
+  // Swipe a row left past 40% of its width to delete it.
+  let swiping = false;
+  function addSwipe(row, onDelete) {
+    let startX = 0, startY = 0, dx = 0, active = false, decided = false;
+    row.addEventListener("pointerdown", e => {
+      if (e.target.closest("button")) return;
+      startX = e.clientX; startY = e.clientY; dx = 0;
+      active = true; decided = false;
+      row.classList.remove("snap");
+    });
+    row.addEventListener("pointermove", e => {
+      if (!active) return;
+      const mx = e.clientX - startX, my = e.clientY - startY;
+      if (!decided) {
+        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+        decided = true;
+        if (Math.abs(my) > Math.abs(mx)) { active = false; return; } // vertical scroll
+        swiping = true;
+        row.setPointerCapture(e.pointerId);
+      }
+      dx = Math.min(0, mx);
+      row.style.transform = `translateX(${dx}px)`;
+    });
+    const end = () => {
+      if (!active) return;
+      active = false;
+      swiping = false;
+      row.classList.add("snap");
+      if (-dx > row.offsetWidth * 0.4) {
+        row.style.transform = "translateX(-100%)";
+        setTimeout(onDelete, 200);
+      } else {
+        row.style.transform = "";
+      }
+    };
+    row.addEventListener("pointerup", end);
+    row.addEventListener("pointercancel", end);
   }
 
   function openForm() {
@@ -186,7 +242,7 @@
 
   // Refresh when the app comes back into view or the day rolls over.
   document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
-  setInterval(render, 60 * 1000);
+  setInterval(() => { if (!swiping) render(); }, 60 * 1000);
   render();
 </script>
 </body>
