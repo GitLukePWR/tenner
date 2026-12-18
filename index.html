@@ -106,18 +106,18 @@
   const sum = a => (a || []).reduce((s, x) => s + x, 0);
 
   // Today's budget in pence.
-  // Day 1 of the month starts at £10.
-  // Each next day = £10 + whatever was left the day before,
-  // but never more than £10. So overspend carries forward, underspend
-  // only pays back earlier overspend. New month = fresh start.
+  // Every day is worth £10. "owed" is how much you are over in total
+  // this month, less any underspend since (never below 0). Today's budget
+  // is £10 minus owed spread evenly over the days left in the month,
+  // today included. So it is never more than £10. New month = fresh start.
   function todayBudget(data, now) {
     const y = now.getFullYear(), m = now.getMonth(), today = now.getDate();
-    let budget = DAILY * 100;
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    let owed = 0;
     for (let d = 1; d < today; d++) {
-      const left = budget - sum(data[dayKey(y, m, d)]);
-      budget = Math.min(DAILY * 100, DAILY * 100 + left);
+      owed = Math.max(0, owed + sum(data[dayKey(y, m, d)]) - DAILY * 100);
     }
-    return budget;
+    return Math.round(DAILY * 100 - owed / (daysInMonth - today + 1));
   }
 
   const els = {
